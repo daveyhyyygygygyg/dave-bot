@@ -64,7 +64,7 @@ PLANS = {
 "VIP US ANNUAL": {
 "price": "$1,500/year",
 "features": "everything + VIP + monthly report for 1 year"
-},
+    },
 }
 
 def detect_lang(text):
