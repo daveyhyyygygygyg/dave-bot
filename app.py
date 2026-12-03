@@ -13,8 +13,8 @@ app = Flask(__name__)
 OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "+19723884648")
 TRIAL_DAYS = 30
 
-GREEN_API_ID = os.environ.get("710722822841", "")
-GREEN_API_TOKEN = os.environ.get("GREEN_API_TOKEN", "11981aba8c81418cbbbf21b7e6379433b199d60b09fa4ef6aa")
+GREEN_API_ID = "710722822841"
+GREEN_API_TOKEN = "11981aba8c81418cbbbf21b7e6379433b199d60b09fa4ef6aa"
 
 OUR_PLANS = {
     "BASIC WEEKLY NG": {"price": "₦3,000/week", "features": "prices + booking"},
