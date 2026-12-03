@@ -3,7 +3,7 @@ import os
 app = Flask(__name__)
 @app.route("/")
 def home():
-return "Dave is Online! Go to /ask?q=hello"
+....return "Dave is Online! Go to /ask?q=hello"
 @app.route("/ask")
 def ask():
 q = request.args.get("q", "")
