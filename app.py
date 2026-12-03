@@ -12,8 +12,8 @@ from flask import Flask, request, jsonify
 # ============================================================
 # CONFIG
 # ============================================================
-GREEN_API_ID = os.environ.get("GREEN_API_ID")
-GREEN_API_TOKEN = os.environ.get("GREEN_API_TOKEN")
+GREEN_API_ID = os.environ.get(""710722822841)
+GREEN_API_TOKEN = os.environ.get("11981aba8c81418cbbbf21b7e6379433b199d60b09fa4ef6aa")
 OWNER_CHAT_ID = "19723884648@c.us"
 OWNER_PHONE = "19723884648"
 DATA_FILE = "dave_data.json"
