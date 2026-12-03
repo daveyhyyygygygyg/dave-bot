@@ -5,14 +5,37 @@ import threading
 import time
 from datetime import date, datetime
 from collections import Counter
-from flask import Flask, request
-from twilio.twiml.messaging_response import MessagingResponse
+from flask import Flask, request, jsonify
+import requests
 
 app = Flask(__name__)
 
-OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "+2340000000000")
-TWILIO_NUMBER = os.environ.get("TWILIO_NUMBER", "")
-TRIAL_DAYS = 14
+OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "+19723884648")
+TRIAL_DAYS = 30
+
+GREEN_API_ID = os.environ.get("GREEN_API_ID", "")
+GREEN_API_TOKEN = os.environ.get("GREEN_API_TOKEN", "")
+
+OUR_PLANS = {
+    "BASIC WEEKLY NG": {"price": "₦3,000/week", "features": "prices + booking"},
+    "PREMIUM WEEKLY NG": {"price": "₦6,000/week", "features": "prices + booking + auto-replies + owner alerts"},
+    "VIP WEEKLY NG": {"price": "₦15,000/week", "features": "ALL Premium + priority + 1-on-1 setup + early features"},
+    "BASIC MONTHLY NG": {"price": "₦10,000/mo", "features": "prices + booking"},
+    "PREMIUM MONTHLY NG": {"price": "₦20,000/mo", "features": "prices + booking + auto-replies + owner alerts"},
+    "VIP MONTHLY NG": {"price": "₦50,000/mo", "features": "ALL Premium + priority + 1-on-1 setup + early features"},
+    "BASIC ANNUAL NG": {"price": "₦100,000/year", "features": "prices + booking - 2 months FREE"},
+    "PREMIUM ANNUAL NG": {"price": "₦200,000/year", "features": "prices + booking + auto-replies + owner alerts - 2 months FREE"},
+    "VIP ANNUAL NG": {"price": "₦500,000/year", "features": "ALL Premium + priority + 1-on-1 setup + early features - 2 months FREE"},
+    "BASIC WEEKLY US": {"price": "$3/week", "features": "prices + booking"},
+    "PREMIUM WEEKLY US": {"price": "$6/week", "features": "prices + booking + auto-replies + owner alerts"},
+    "VIP WEEKLY US": {"price": "$15/week", "features": "ALL Premium + priority + 1-on-1 setup + early features"},
+    "BASIC MONTHLY US": {"price": "$10/mo", "features": "prices + booking"},
+    "PREMIUM MONTHLY US": {"price": "$20/mo", "features": "prices + booking + auto-replies + owner alerts"},
+    "VIP MONTHLY US": {"price": "$50/mo", "features": "ALL Premium + priority + 1-on-1 setup + early features"},
+    "BASIC ANNUAL US": {"price": "$100/year", "features": "prices + booking - 2 months FREE"},
+    "PREMIUM ANNUAL US": {"price": "$200/year", "features": "prices + booking + auto-replies + owner alerts - 2 months FREE"},
+    "VIP ANNUAL US": {"price": "$500/year", "features": "ALL Premium + priority + 1-on-1 setup + early features - 2 months FREE"},
+}
 
 def load_file(name, default=None):
     if default is None:
@@ -34,30 +57,31 @@ def save_file(name, data):
 
 def send_whatsapp(to, body):
     try:
-        from twilio.rest import Client
-        sid = os.environ.get("TWILIO_SID", "")
-        token = os.environ.get("TWILIO_TOKEN", "")
-        if not sid or not token:
+        if not GREEN_API_ID or not GREEN_API_TOKEN:
             return
-        client = Client(sid, token)
-        client.messages.create(body=body, from_=f"whatsapp:{TWILIO_NUMBER}", to=to)
+        clean_to = to.replace("whatsapp:", "").replace("+", "").replace(" ", "")
+        url = f"https://api.green-api.com/waInstance{GREEN_API_ID}/sendMessage/{GREEN_API_TOKEN}"
+        payload = {"chatId": f"{clean_to}@c.us", "message": body}
+        requests.post(url, json=payload, timeout=10)
     except Exception:
         pass
 
 def send_to_owner(body):
-    send_whatsapp(f"whatsapp:{OWNER_NUMBER}", body)
+    send_whatsapp(OWNER_NUMBER, body)
 
 def plans_text():
-    return (
-        "Our Plans:\n\n"
-        "1. FREE TRIAL - 14 Days - FREE\n"
-        "Try everything free!\n\n"
-        "2. MONTHLY - 7,000 Naira / month\n"
-        "Full Dave AI for 1 shop\n\n"
-        "3. ANNUAL - 70,000 Naira / year\n"
-        "Save 2 months! Best value!\n\n"
-        "To pay, type 'I want to pay' and owner will contact you!"
-    )
+    out = "Our Plans:\n\n"
+    out += "🇳🇬 NIGERIA\n"
+    for k, v in OUR_PLANS.items():
+        if "NG" in k:
+            out += f"- {k} - {v['price']} ({v['features']})\n"
+    out += "\n🇺🇸 US\n"
+    for k, v in OUR_PLANS.items():
+        if "US" in k:
+            out += f"- {k} - {v['price']} ({v['features']})\n"
+    out += "\nTo pay, type 'I want to pay' and owner will contact you!"
+    out += "\nOr type: UPGRADE VIP MONTHLY NG"
+    return out
 
 def trial_info():
     shops = load_file("shops.json")
@@ -70,7 +94,7 @@ def trial_info():
         try:
             until = datetime.strptime(shops["paid_until"], "%Y-%m-%d").date()
             days_left = (until - date.today()).days
-            total_days = 365 if "ANNUAL" in shops.get("plan", "") else 7
+            total_days = 365 if "ANNUAL" in shops.get("plan", "") else 30
             days_used = total_days - days_left
             return shops, days_used, days_left
         except Exception:
@@ -179,22 +203,32 @@ def home():
 
 @app.route("/whatsapp", methods=["POST"])
 def whatsapp():
-    incoming = request.values.get("Body", "").strip()
-    from_number = request.values.get("From", "")
+    data = request.get_json(force=True, silent=True) or {}
+    body_data = data.get("body", {}) if isinstance(data, dict) else {}
+    message_data = body_data.get("messageData", {}) if isinstance(body_data, dict) else {}
+    text_data = message_data.get("textMessageData", {}) if isinstance(message_data, dict) else {}
+    incoming = text_data.get("textMessage", "") or request.values.get("Body", "")
+    incoming = incoming.strip()
+    from_number = ""
+    if body_data.get("senderData"):
+        from_number = body_data["senderData"].get("sender", "")
+    if not from_number:
+        from_number = request.values.get("From", "")
     t = incoming.lower().strip()
-    resp = MessagingResponse()
-    msg = resp.message()
     shops, days_used, days_left = trial_info()
     shop = shops
     customers = load_file("customers.json", {})
     if from_number not in customers:
         customers[from_number] = {"joined": str(date.today()), "points": 0}
         save_file("customers.json", customers)
+
+    def reply_text(text):
+        return jsonify({"reply": text})
+
     if days_left < 0 and not shops.get("paid"):
-        msg.body("Your FREE TRIAL ended! 😢 To continue, choose a plan:\n\n" + plans_text())
-        return str(resp)
+        return reply_text("Your FREE TRIAL ended! 😢 To continue, choose a plan:\n\n" + plans_text())
     if t in ["menu", "hi", "hello", "hey", "start", "help", "help shop"]:
-        msg.body(
+        return reply_text(
             "Welcome to Dave AI! 😊\n"
             "1. Type 'price' - See prices\n"
             "2. Type 'book' - Book appointment\n"
@@ -204,14 +238,33 @@ def whatsapp():
             "6. Type 'my points' - Your points\n"
             f"\nTrial: {days_left} days left | Plan: {shops.get('plan')}"
         )
-        return str(resp)
-    if t in ["plans", "plan", "pricing", "subscribe"]:
-        msg.body(plans_text())
-        return str(resp)
+    if t in ["plans", "plan", "pricing", "subscribe", "upgrade"]:
+        return reply_text(plans_text())
+    if t.startswith("upgrade "):
+        plan = incoming[8:].strip().upper()
+        if plan in OUR_PLANS:
+            pending = load_file("pending.json", {})
+            pending[from_number] = plan
+            save_file("pending.json", pending)
+            send_to_owner(f"NEW UPGRADE REQUEST!\nFrom: {from_number}\nWants: {plan} - {OUR_PLANS[plan]['price']}")
+            return reply_text(f"Got it! You want {plan} ({OUR_PLANS[plan]['price']}). I've alerted the owner. They will approve you after payment.")
+        return reply_text("That plan doesn't exist.\n\n" + plans_text())
+    if t in ["approve"]:
+        if from_number == OWNER_NUMBER or from_number.endswith(OWNER_NUMBER.replace("+", "")):
+            pending = load_file("pending.json", {})
+            if pending:
+                last_client = list(pending.keys())[-1]
+                plan = pending[last_client]
+                shops["plan"] = plan
+                shops["paid"] = True
+                shops["paid_until"] = str(date.today())
+                save_file("shops.json", shops)
+                return reply_text(f"Approved ✅ Client now on {plan}")
+            return reply_text("No pending upgrades.")
+        return reply_text("Only owner can approve.")
     if t in ["price", "prices", "how much"]:
         prices = shop.get("prices", "No prices set yet. Owner, type 'add price Haircut 5000' to add.")
-        msg.body(f"Our Prices:\n{prices}\n\nType 'book' to book!")
-        return str(resp)
+        return reply_text(f"Our Prices:\n{prices}\n\nType 'book' to book!")
     if t.startswith("add price"):
         parts = incoming.split(" ", 2)
         if len(parts) >= 3:
@@ -220,13 +273,10 @@ def whatsapp():
             cur = shop.get("prices", "")
             shop["prices"] = cur + f"\n{item}: {price_val}" if cur else f"{item}: {price_val}"
             save_file("shops.json", shop)
-            msg.body(f"Added! ✅ {item}: {price_val}")
-        else:
-            msg.body("Use: add price Haircut 5000")
-        return str(resp)
+            return reply_text(f"Added! ✅ {item}: {price_val}")
+        return reply_text("Use: add price Haircut 5000")
     if t in ["book", "booking", "book appointment"]:
-        msg.body("Let's book you! 😊\nWhat do you want to book? Example: 'Book Haircut tomorrow 2pm'\nOr type: Book + service + day + time")
-        return str(resp)
+        return reply_text("Let's book you! 😊\nWhat do you want to book? Example: 'Book Haircut tomorrow 2pm'\nOr type: Book + service + day + time")
     if t.startswith("book "):
         customers[from_number]["last_booking"] = incoming
         save_file("customers.json", customers)
@@ -234,22 +284,19 @@ def whatsapp():
         transactions.append({"date": str(date.today()), "type": "BOOKING", "detail": incoming, "amount": 0, "from": from_number})
         save_file("transactions.json", transactions)
         send_to_owner(f"NEW BOOKING! 📅\nFrom: {from_number}\nDetails: {incoming}")
-        msg.body(f"Booked! ✅\n{incoming}\nWe will confirm soon! Thank you! ❤️\nType 'menu' for more.")
-        return str(resp)
+        return reply_text(f"Booked! ✅\n{incoming}\nWe will confirm soon! Thank you! ❤️\nType 'menu' for more.")
     if t in ["stock", "inventory", "check stock"]:
         inv = load_file("inventory.json", {})
         if not inv:
-            msg.body("Stock is empty. Owner, type 'add stock Hair 10' to add.")
-        else:
-            out = "Current Stock:\n"
-            for k, v in inv.items():
-                if isinstance(v, dict):
-                    for k2, v2 in v.items():
-                        out += f"- {k2.title()}: {v2}\n"
-                else:
-                    out += f"- {k.title()}: {v}\n"
-            msg.body(out)
-        return str(resp)
+            return reply_text("Stock is empty. Owner, type 'add stock Hair 10' to add.")
+        out = "Current Stock:\n"
+        for k, v in inv.items():
+            if isinstance(v, dict):
+                for k2, v2 in v.items():
+                    out += f"- {k2.title()}: {v2}\n"
+            else:
+                out += f"- {k.title()}: {v}\n"
+        return reply_text(out)
     if t.startswith("add stock"):
         parts = incoming.split(" ")
         if len(parts) >= 4:
@@ -260,55 +307,47 @@ def whatsapp():
                 inv["main"] = {}
             inv["main"][item] = inv["main"].get(item, 0) + qty
             save_file("inventory.json", inv)
-            msg.body(f"Stock added! ✅ {item.title()}: {inv['main'][item]}")
-        else:
-            msg.body("Use: add stock Hair 10")
-        return str(resp)
+            return reply_text(f"Stock added! ✅ {item.title()}: {inv['main'][item]}")
+        return reply_text("Use: add stock Hair 10")
     if t in ["best sellers", "best seller", "bestsellers", "top sellers"]:
         transactions = load_file("transactions.json", [])
         sales = [x for x in transactions if x.get("type") == "SALE"]
         if not sales:
-            msg.body("No best sellers yet. Type 'menu'!")
-        else:
-            top = Counter([x.get("detail") for x in sales]).most_common(3)
-            out = "🔥 BEST SELLERS:\n"
-            for i, (name, count) in enumerate(top, 1):
-                out += f"{i}. {name.title()} - {count} sold\n"
-            msg.body(out)
-        return str(resp)
+            return reply_text("No best sellers yet. Type 'menu'!")
+        top = Counter([x.get("detail") for x in sales]).most_common(3)
+        out = "🔥 BEST SELLERS:\n"
+        for i, (name, count) in enumerate(top, 1):
+            out += f"{i}. {name.title()} - {count} sold\n"
+        return reply_text(out)
     if t in ["my points", "points", "my point"]:
         pts = customers.get(from_number, {}).get("points", 0)
-        msg.body(f"You have {pts} points! ⭐\nEarn 10 points per booking! 100 points = FREE service!")
-        return str(resp)
+        return reply_text(f"You have {pts} points! ⭐\nEarn 10 points per booking! 100 points = FREE service!")
     if t in ["daily report", "report", "sales today"]:
-        if from_number == "whatsapp:" + OWNER_NUMBER:
+        if from_number == OWNER_NUMBER or from_number.endswith(OWNER_NUMBER.replace("+", "")):
             send_daily()
-            msg.body("Daily report sent to owner! ✅")
-        else:
-            msg.body("Only owner can see report. Type 'menu'!")
-        return str(resp)
+            return reply_text("Daily report sent to owner! ✅")
+        return reply_text("Only owner can see report. Type 'menu'!")
     if t.startswith("feedback"):
         fb = load_file("feedbacks.json", [])
         fb.append({"date": str(date.today()), "from": from_number, "text": incoming})
         save_file("feedbacks.json", fb)
-        msg.body("Thank you for your feedback! ❤️ We appreciate you!")
-        return str(resp)
+        return reply_text("Thank you for your feedback! ❤️ We appreciate you!")
     if t.startswith("complaint"):
         comp = load_file("complaints.json", [])
         comp.append({"date": str(date.today()), "from": from_number, "text": incoming})
         save_file("complaints.json", comp)
         send_to_owner(f"COMPLAINT! ⚠️\nFrom: {from_number}\n{incoming}")
-        msg.body("Sorry! 😢 We have noted your complaint and owner will contact you. Thank you!")
-        return str(resp)
+        return reply_text("Sorry! 😢 We have noted your complaint and owner will contact you. Thank you!")
     if t.startswith("remind"):
         rem = load_file("reminders.json", [])
         rem.append({"date": str(date.today()), "text": incoming, "sent": False})
         save_file("reminders.json", rem)
-        msg.body(f"Reminder saved! ✅ {incoming}")
-        return str(resp)
+        return reply_text(f"Reminder saved! ✅ {incoming}")
+    if t in ["i want to pay", "want to pay", "pay"]:
+        send_to_owner(f"PAYMENT REQUEST!\nFrom: {from_number}\nThey want to pay for a plan!")
+        return reply_text("Perfect! ✅ I've alerted the owner. They will contact you with payment details. Which plan do you want? Type 'plans' to see all!")
     reply = human_ai(incoming, shop)
-    msg.body(reply)
-    return str(resp)
+    return reply_text(reply)
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
