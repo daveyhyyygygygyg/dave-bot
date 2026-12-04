@@ -6,12 +6,12 @@ from flask import Flask, request, jsonify
 app = Flask(__name__)
 
 # --- GREEN API ---
-GREEN_API_ID_INSTANCE = os.environ.get("GREEN_API_ID_INSTANCE")
-GREEN_API_TOKEN = os.environ.get("GREEN_API_TOKEN")
+GREEN_API_ID_INSTANCE = os.environ.get("710722823153")
+GREEN_API_TOKEN = os.environ.get("a7ea831f4ca2450ebfc3e5e2f2bf846f3146e58495c24a6da4")
 
 # --- OWNER NUMBER FOR BOOKING ALERTS ---
 # In Render, set OWNER_CHAT_ID = 2348012345678@c.us (your WhatsApp number + @c.us)
-OWNER_CHAT_ID = os.environ.get("OWNER_CHAT_ID", "")
+OWNER_CHAT_ID = os.environ.get("+19723884648")
 
 # --- SHOPS: ALL OF THEM + IBADAN ---
 SHOPS_NG = {
